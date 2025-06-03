@@ -1,0 +1,17 @@
+bundle-ca
+members.xlsx
+
+**.csv
+member_cache.json
+config.ini
+__pycache__
+build
+dist
+*.spec
+**.xlsx
+**.docx
+.idea
+venv
+**.exe
+
+.codegpt

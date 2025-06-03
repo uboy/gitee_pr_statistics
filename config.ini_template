@@ -1,0 +1,51 @@
+﻿[global]
+member-list = members.xlsx
+
+[gerrit]
+gerrit-url = <gerrit-url, e.g. http://my.gerrit.com/>
+username = <your username>
+password = <your password>
+
+[gitlab]
+gitlab-url = <gitlab url, e.g. https://gitlab.com>
+token = <token>
+branch = <branch>
+
+[codehub]
+codehub-url = <codehub url, e.g. https://codehub.com/>
+token = <token>
+project = <project>
+branch = <branch>
+
+[jira]
+jira-url = <jira url, e.g. https://jira.com/
+username = <your username>
+password = <your password>
+
+[sharepoint]
+sharepoint-url = <sharepoint url, e.g. http://office.com/>
+documents_folder = <some_root>
+username = <your username>
+password = <your password>
+
+[gitee]
+per_page = 20
+pause_after_requests = 5
+pause_duration = 3
+gitee-url = https://gitee.com
+# get new token here
+token = <token>
+# format for repository:
+repository = openharmony/arkui_ace_engine,openharmony-sig/arkcompiler_ets_frontend
+branch = master
+
+[gitcode]
+per_page = 70
+pause_after_requests = 10
+pause_duration = 6
+gitcode-url = https://gitcode.com/
+# get new token here https://gitcode.com/setting/token-classic
+token = <token>
+# format for repository:
+repository = OH_003/arkui_ace_engine
+branch = master
