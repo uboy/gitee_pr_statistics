@@ -12,6 +12,7 @@ from openpyxl import load_workbook  ###
 import openpyxl
 from tqdm import tqdm  # show progress
 import time
+import pymysql
 
 #from pkg_resources import empty_provider
 
@@ -87,6 +88,18 @@ def main():
         raise ValueError("url or token or file is invalid")
     until = options.date_until or config.get(CONFIG_POINT_LOCAL, CONFIG_UNTIL, fallback=None) or datetime.today().strftime('%Y-%m-%d')
     repositories = config.get(CONFIG_POINT_LOCAL, CONFIG_REPOSITORY)
+
+    mysql_config = {
+        'host': config.get("mysql", "host"),
+        'user': config.get("mysql", "user"),
+        'password': config.get("mysql", "password"),
+        'database': config.get("mysql", "database")
+    }
+    enable_csv = config.get(CONFIG_POINT_LOCAL, "enable_csv", fallback="no").lower() == "yes"
+    enable_excel = config.get(CONFIG_POINT_LOCAL, "enable_excel", fallback="no").lower() == "yes"
+    enable_mysql = config.get(CONFIG_POINT_LOCAL, "enable_mysql", fallback="no").lower() == "yes"
+
+
     print(f"Starting to prepare report from Gitee for branch: {branch_list}, repositories {repositories}, date since {since}, date until {until}")
     # member_list = read_member_list("members.xlsx") ### TODO add report for set members only
     s = requests.Session()
@@ -108,6 +121,7 @@ def main():
         # Прогресс-бар для страниц (в get_all_prs)
         with tqdm(total=len(prs), desc=f"Processing PRs in {branch}", position=2, leave=False, dynamic_ncols=True) as pbar:
             for c in prs:
+                pr_id = c['id']
                 user_name = c['user']['name']
                 user_login = c['user']['login']
                 pr_title = c['title']
@@ -121,6 +135,7 @@ def main():
                 reviewers = [item['login'] for item in c['assignees'] if item['accept']]
                 ### combining all data into array
                 project_report.append({
+                    'pr_id': pr_id,
                     'Name': user_name,
                     'Login': user_login,
                     'PR_Name': pr_title,
@@ -144,10 +159,17 @@ def main():
                  ", repo " + repositories +
                  ", branch " + ", ".join(branch_list) ).replace("/","-")
 
-    create_csv_file(file_name, project_report)
+    # csv file
+    if enable_csv:
+        create_csv_file(file_name, project_report)
 
     # Create an Excel report file with headlines
-    create_excel_file(file_name, project_report)  # Call the new function
+    if enable_excel:
+        create_excel_file(file_name, project_report)  # Call the new function
+
+    # insert data into mysql table
+    if enable_mysql:
+        update_mysql_table(mysql_config, project_report)
 
     print("All done!")
     return 0
@@ -237,13 +259,14 @@ def create_csv_file(file_name, project_report):
     file_name = file_name  + ".csv"
     with open(file_name, "w", encoding='utf-8-sig', newline='') as csvfile:
         writer = csv.writer(csvfile)
-        writer.writerow(["Name", "Login", "PR_Name", "PR_URL", "PR_State", "PR_Created_Date",
+        writer.writerow(["PR ID", "Name", "Login", "PR_Name", "PR_URL", "PR_State", "PR_Created_Date",
                          "PR_Merged_Date", "branch", "Repo", "Additions", "Deletions", "Reviewers"])
 
     with open(file_name, "a", encoding='utf-8-sig', newline='') as csvfile:
         writer = csv.writer(csvfile)
         for commit in project_report:
-            writer.writerow([commit['Name'],
+            writer.writerow([commit['pr_id'],
+                             commit['Name'],
                              commit['Login'],
                              commit['PR_Name'],
                              commit['PR_URL'],
@@ -266,14 +289,15 @@ def create_excel_file(file_name, project_report):
     ws = wb.active
     
     # Write headers
-    headers = ["Name", "Login", "PR_Name", "PR_URL", "PR_State", 
+    headers = ["PR ID", "Name", "Login", "PR_Name", "PR_URL", "PR_State",
                "PR_Created_Date", "PR_Merged_Date", "branch", "Repo", 
                "Additions", "Deletions", "Reviewers"]
     ws.append(headers)
     
     # Write data rows
     for commit in project_report:
-        row_data = [commit['Name'],
+        row_data = [commit['pr_id'],
+                    commit['Name'],
                     commit['Login'],
                     commit['PR_Name'],
                     commit['PR_URL'],
@@ -290,6 +314,87 @@ def create_excel_file(file_name, project_report):
     
     # Save the workbook
     wb.save(file_name)
+
+
+def update_mysql_table(mysql_config, project_report):
+    mysql_conn = None
+    try:
+        mysql_conn = create_mysql_connection(mysql_config)
+        ensure_table_exists(mysql_conn)
+    except Exception as e:
+        logging.error(f"MySQL connection or table creation failed: {e}")
+
+    for pr_line in project_report:
+        insert_to_mysql(pr_line, mysql_conn)
+
+def insert_to_mysql(pr_line, connection):
+    try:
+        cursor = connection.cursor()
+        sql = """
+        INSERT INTO pull_requests (
+            ID, Name, Login, PR_Name, PR_URL, PR_State,
+            PR_Created_Date, PR_Merged_Date, Branch, Repo,
+            Additions, Deletions, Reviewers
+        ) VALUES (
+            %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s
+        )
+        ON DUPLICATE KEY UPDATE
+            Name = VALUES(Name),
+            Login = VALUES(Login),
+            PR_Name = VALUES(PR_Name),
+            PR_State = VALUES(PR_State),
+            PR_Created_Date = VALUES(PR_Created_Date),
+            PR_Merged_Date = VALUES(PR_Merged_Date),
+            Branch = VALUES(Branch),
+            Repo = VALUES(Repo),
+            Additions = VALUES(Additions),
+            Deletions = VALUES(Deletions),
+            Reviewers = VALUES(Reviewers)
+        """
+        insert_line = (pr_line['pr_id'], pr_line['Name'], pr_line['Login'], pr_line['PR_Name'], pr_line['PR_URL'],
+                       pr_line['PR_State'], pr_line['PR_Created_Date'], pr_line['PR_Merged_Date'],
+                       pr_line['branch'], pr_line['Repo'], pr_line['additions'], pr_line['deletions'],
+                       pr_line['reviewer'])
+        cursor.execute(sql, insert_line)
+        connection.commit()
+    except Exception as e:
+        logging.error(f"MySQL insert failed for PR #{pr_line['pr_id']}: {e}")
+
+
+def create_mysql_connection(cfg):
+    return pymysql.connect(
+        host=cfg['host'],
+        user=cfg['user'],
+        password=cfg['password'],
+        database=cfg['database'],
+        charset='utf8mb4',
+        #cursorclass=pymysql.cursors.DictCursor
+    )
+
+
+def ensure_table_exists(connection):
+    create_table_sql = """
+    CREATE TABLE IF NOT EXISTS pull_requests (
+        ID INT NOT NULL,
+        Name VARCHAR(255),
+        Login VARCHAR(255),
+        PR_Name TEXT,
+        PR_URL TEXT NOT NULL,
+        PR_State VARCHAR(20),
+        PR_Created_Date DATETIME,
+        PR_Merged_Date DATETIME,
+        Branch VARCHAR(255),
+        Repo VARCHAR(255),
+        Additions INT,
+        Deletions INT,
+        Reviewers TEXT,
+        PRIMARY KEY (ID, PR_URL(255))
+    )
+    """
+    with connection.cursor() as cursor:
+        cursor.execute(create_table_sql)
+    connection.commit()
+
 
 if __name__ == '__main__':
     sys.exit(main())  ### TODO check exit code
