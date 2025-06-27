@@ -52,6 +52,9 @@ def main():
     parser.add_argument('-u', '--until', dest='date_until', required=False,
                         help='query date string until, eg. 2019-12-25')
     parser.add_argument('-v', '--verbose', dest='verbose', action='store_true', help='enable verbose (debug) logging')
+    parser.add_argument('--config', dest='config_path', required=False,
+                        help='Path to config.ini (default: ./config.ini or ~/.giteestat_config.ini)')
+
     options = parser.parse_args()
     level = logging.DEBUG if options.verbose else logging.INFO
     logging.basicConfig(format='%(asctime)s %(levelname)s %(message)s', level=level)
@@ -65,7 +68,19 @@ def main():
     ###
     ### config file section
     config = ConfigParser(allow_no_value=False, comment_prefixes=('#', ';'),inline_comment_prefixes='#')
-    config.read_file(codecs.open(CONFIG_FILE, 'r', encoding='utf-8-sig'))
+    # detect where config.ini
+    if options.config_path:
+        config_path = options.config_path
+    elif os.path.exists(os.path.join(os.path.dirname(os.path.abspath(__file__)), "config.ini")):
+        config_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "config.ini")
+    else:
+        config_path = os.path.expanduser("~/.giteestat_config.ini")
+
+    if not os.path.isfile(config_path):
+        raise FileNotFoundError(f"Configuration file not found: {config_path}")
+
+    logging.info(f"Using config file: {config_path}")
+    config.read_file(codecs.open(config_path, 'r', encoding='utf-8-sig'))
 
     if base_url is None:
         base_url = config.get(CONFIG_POINT_LOCAL, CONFIG_BASE_URL)
