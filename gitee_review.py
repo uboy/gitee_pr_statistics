@@ -7,7 +7,7 @@ import codecs  ### used for text encoding in config parser
 import argparse  ### good argument parser
 import logging  ###
 from configparser import ConfigParser  ### able to read configuration file
-from datetime import datetime         ### used for manipulations with dates
+from datetime import datetime, timedelta         ### used for manipulations with dates
 from openpyxl import load_workbook  ###
 import openpyxl
 from tqdm import tqdm  # show progress
@@ -88,6 +88,9 @@ def main():
         raise ValueError("url or token or file is invalid")
     until = options.date_until or config.get(CONFIG_POINT_LOCAL, CONFIG_UNTIL, fallback=None) or datetime.today().strftime('%Y-%m-%d')
     repositories = config.get(CONFIG_POINT_LOCAL, CONFIG_REPOSITORY)
+    repo_string = repositories.split('/')
+    repo_owner = repo_string[0]
+    repo = repo_string[1]
 
     mysql_config = {
         'host': config.get("mysql", "host"),
@@ -170,6 +173,22 @@ def main():
     # insert data into mysql table
     if enable_mysql:
         update_mysql_table(mysql_config, project_report)
+        execution_start = datetime.now()
+        try:
+            conn = create_mysql_connection(mysql_config)
+            ensure_log_table_exists(conn)  # создаём таблицу, если надо
+            log_script_execution(
+                conn,
+                start_time=execution_start,
+                repo=repositories,
+                branch=", ".join(branch_list),
+                owner=repo_owner,
+                url=base_url,
+                date_param=since,
+                result="success"
+            )
+        except Exception as e:
+            logging.error(f"Failed to log execution to DB: {e}")
 
     print("All done!")
     return 0
@@ -396,5 +415,46 @@ def ensure_table_exists(connection):
     connection.commit()
 
 
+def ensure_log_table_exists(connection):
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute("""
+                CREATE TABLE IF NOT EXISTS gitee_logs (
+                    id INT AUTO_INCREMENT PRIMARY KEY,
+                    start_time DATETIME NOT NULL,
+                    repo VARCHAR(255),
+                    branch VARCHAR(255),
+                    owner VARCHAR(255),
+                    url TEXT,
+                    date_param DATE,
+                    result TEXT
+                )
+            """)
+        connection.commit()
+    except Exception as e:
+        logging.error(f"Failed to ensure gitee_logs table exists: {e}")
+
+
+def log_script_execution(connection, start_time, repo, branch, owner, url, date_param, result):
+    try:
+        with connection.cursor() as cursor:
+            insert_sql = """
+                INSERT INTO gitee_logs (
+                    start_time, repo, branch, owner, url, date_param, result
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s)
+            """
+            cursor.execute(insert_sql, (
+                start_time, repo, branch, owner, url, date_param, result
+            ))
+        connection.commit()
+    except Exception as e:
+        logging.error(f"Logging to DB failed: {e}")
+
+
 if __name__ == '__main__':
     sys.exit(main())  ### TODO check exit code
+
+## TODO: add table with logs of requests: date/time, repo/branch
+## TODO: check log table, create if does not exist
+## TODO: add notification to telegram bot about success/fail requests
+## TODO: refactor, break on modules, classes etc
