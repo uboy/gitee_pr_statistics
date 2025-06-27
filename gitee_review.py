@@ -102,7 +102,7 @@ def main():
     if base_url is None or token is None or member_list_file is None or branch_list is None:
         raise ValueError("url or token or file is invalid")
     until = options.date_until or config.get(CONFIG_POINT_LOCAL, CONFIG_UNTIL, fallback=None) or datetime.today().strftime('%Y-%m-%d')
-    repositories = config.get(CONFIG_POINT_LOCAL, CONFIG_REPOSITORY)
+    repositories = options.project or config.get(CONFIG_POINT_LOCAL, CONFIG_REPOSITORY)
     repo_string = repositories.split('/')
     repo_owner = repo_string[0]
     repo = repo_string[1]
@@ -126,7 +126,7 @@ def main():
     s.verify = 'bundle-ca' if os.path.exists("bundle-ca") else True
     project_report = []
     # get comma-separated repositories with projects
-    branches = config.get(CONFIG_POINT_LOCAL, CONFIG_BRANCH).split(",")
+    branches = branch_list if isinstance(branch_list, list) else branch_list.split(",")
     # TODO implement multiple repositories
     repo_string = repositories.split('/')
     repo_owner = repo_string[0]
