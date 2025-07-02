@@ -7,12 +7,14 @@ import codecs  ### used for text encoding in config parser
 import argparse  ### good argument parser
 import logging  ###
 from configparser import ConfigParser  ### able to read configuration file
-from datetime import datetime, timedelta         ### used for manipulations with dates
+from datetime import datetime, date         ### used for manipulations with dates
 from openpyxl import load_workbook  ###
 import openpyxl
 from tqdm import tqdm  # show progress
 import time
 import pymysql
+from check_missing_utils import check_missing_days_main, dump_all_prs_to_excel  # missing days util
+
 
 #from pkg_resources import empty_provider
 
@@ -34,6 +36,8 @@ PAUSE_DURATION = 7  # seconds
 GET_LIST_PR = '{}/api/v5/repos/{}/{}/pulls?base={}&state=all&since={}&per_page={}&page={}'
 #  see https://gitee.com/api/v5/swagger#/getV5ReposOwnerRepoPullsNumberFiles
 GET_PR_FILES = '{}/api/v5/repos/{}/{}/pulls/{}/files'
+# should be set as first date when statistic started to be collected
+DEFAULT_CHECK_MISS_DATE_START = "2025-06-27"
 
 def main():
     ### argument parsing section
@@ -51,9 +55,20 @@ def main():
                         help='query date string since, eg. 2019-06-25')
     parser.add_argument('-u', '--until', dest='date_until', required=False,
                         help='query date string until, eg. 2019-12-25')
-    parser.add_argument('-v', '--verbose', dest='verbose', action='store_true', help='enable verbose (debug) logging')
+    parser.add_argument('-v', '--verbose', dest='verbose', help='enable verbose (debug) logging')
     parser.add_argument('--config', dest='config_path', required=False,
                         help='Path to config.ini (default: ./config.ini or ~/.giteestat_config.ini)')
+    parser.add_argument('--check-missing', dest='check_missing', default=False,
+                        help='Check missing days in logs (table gitee_logs), e.g. --check-missing True, default False')
+
+    parser.add_argument('--check-miss-date-start', dest='check_miss_start', default=None,
+                        help='Starting date for --check-missing (format YYYY-MM-DD). By default see DEFAULT_CHECK_MISS_DATE_START.')
+
+    parser.add_argument('--check-miss-date-end', dest='check_miss_end', default=None,
+                        help='End date for --check-missing (format YYYY-MM-DD). By default - today.')
+
+    parser.add_argument('--dump-all-prs-excel', dest='dump_all_prs_excel', default=False,
+                        help='Export all PRs from MySQL into Excel-file, e.g. --dump-all-prs-excel True, default False')
 
     options = parser.parse_args()
     level = logging.DEBUG if options.verbose else logging.INFO
@@ -204,6 +219,25 @@ def main():
             )
         except Exception as e:
             logging.error(f"Failed to log execution to DB: {e}")
+    # check missing days and create scripts for missing days
+    if options.check_missing:
+        check_start = options.check_miss_start or DEFAULT_CHECK_MISS_DATE_START
+        check_end = options.check_miss_end or datetime.today().strftime("%Y-%m-%d")
+        start_date = datetime.strptime(check_start, "%Y-%m-%d").date()
+        end_date = datetime.strptime(check_end, "%Y-%m-%d").date()
+
+        branches = branch_list if isinstance(branch_list, list) else branch_list.split(",")
+
+        with create_mysql_connection(mysql_config) as conn:
+            check_missing_days_main(conn, repositories, branches, start_date, end_date)
+
+
+    if options.dump_all_prs_excel:
+        file_name = f"all_prs_{datetime.today().strftime('%Y-%m-%d')}.xlsx"
+        with create_mysql_connection(mysql_config) as conn:
+            dump_all_prs_to_excel(conn, file_name)
+        print(f"✅ All PRs exported to {file_name}")
+
 
     print("All done!")
     return 0
@@ -469,7 +503,5 @@ def log_script_execution(connection, start_time, repo, branch, owner, url, date_
 if __name__ == '__main__':
     sys.exit(main())  ### TODO check exit code
 
-## TODO: add table with logs of requests: date/time, repo/branch
-## TODO: check log table, create if does not exist
 ## TODO: add notification to telegram bot about success/fail requests
 ## TODO: refactor, break on modules, classes etc
