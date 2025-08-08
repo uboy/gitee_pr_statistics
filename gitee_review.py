@@ -240,15 +240,18 @@ def main():
 
     if options.dump_all_prs_excel:
         file_name = f"all_prs_{datetime.today().strftime('%Y-%m-%d')}"
-
-        #if options.date_since:
-        #    file_name += f"_since-{options.date_since}"
-        #if options.date_until:
-        #    file_name += f"_until-{options.date_until}"
+        date_since = options.date_since
+        date_until = options.date_until
+        date_since = ""
+        date_until = ""
+        if date_since:
+            file_name += f"_since-{date_since}"
+        if date_until:
+            file_name += f"_until-{date_until}"
 
         file_name += ".xlsx"
         with create_mysql_connection(mysql_config) as conn:
-            dump_all_prs_to_excel(conn, file_name, options.date_since, options.date_until)
+            dump_all_prs_to_excel(conn, file_name, date_since, date_until)
         print(f"✅ All PRs exported to {file_name}")
         if options.upload_to_nexus:
             repository_path = config.get("nexus", "repository-path", fallback="")
