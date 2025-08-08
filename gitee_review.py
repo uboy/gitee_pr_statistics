@@ -241,10 +241,10 @@ def main():
     if options.dump_all_prs_excel:
         file_name = f"all_prs_{datetime.today().strftime('%Y-%m-%d')}"
 
-        if options.date_since:
-            file_name += f"_since-{options.date_since}"
-        if options.date_until:
-            file_name += f"_until-{options.date_until}"
+        #if options.date_since:
+        #    file_name += f"_since-{options.date_since}"
+        #if options.date_until:
+        #    file_name += f"_until-{options.date_until}"
 
         file_name += ".xlsx"
         with create_mysql_connection(mysql_config) as conn:
