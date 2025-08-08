@@ -14,6 +14,7 @@ from tqdm import tqdm  # show progress
 import time
 import pymysql
 from check_missing_utils import check_missing_days_main, dump_all_prs_to_excel  # missing days util
+from check_missing_utils import upload_to_nexus
 
 
 #from pkg_resources import empty_provider
@@ -69,6 +70,10 @@ def main():
 
     parser.add_argument('--dump-all-prs-excel', dest='dump_all_prs_excel', default=False,
                         help='Export all PRs from MySQL into Excel-file, e.g. --dump-all-prs-excel True, default False')
+    parser.add_argument('--upload-to-nexus', dest='upload_to_nexus', default=False,
+                        help='Upload generated file to Nexus (True/False)')
+    parser.add_argument('--skip-stat', dest='skip_stat', default=False,
+                        help='Skip statistics collection (True/False)')
 
     options = parser.parse_args()
     level = logging.DEBUG if options.verbose else logging.INFO
@@ -102,7 +107,7 @@ def main():
     if token is None:
         token = config.get(CONFIG_POINT_LOCAL, CONFIG_TOKEN)
     if branch_list is None:
-        branch_list = config.get(CONFIG_POINT_LOCAL, CONFIG_BRANCH).split(",")
+        branch_list = config.get(CONFIG_POINT_LOCAL, CONFIG_BRANCH, fallback="").split(",")
     if member_list_file is None:
         member_list_file = config.get(CONFIG_POINT_GLOBAL, CONFIG_MEMBER_LIST)
     ###
@@ -147,43 +152,44 @@ def main():
     repo_owner = repo_string[0]
     repo = repo_string[1]
 
-    # Прогресс-бар для веток
-    for branch in tqdm(branches, desc=f"Processing Branches in {repositories}", position=0, leave=False, dynamic_ncols=True):
-        prs = get_all_prs(s, base_url, repo_owner, repo, branch, since)
+    # collect statistics
+    if not options.skip_stat:
+        for branch in tqdm(branches, desc=f"Processing Branches in {repositories}", position=0, leave=False, dynamic_ncols=True):
+            prs = get_all_prs(s, base_url, repo_owner, repo, branch, since)
 
-        # Прогресс-бар для страниц (в get_all_prs)
-        with tqdm(total=len(prs), desc=f"Processing PRs in {branch}", position=2, leave=False, dynamic_ncols=True) as pbar:
-            for c in prs:
-                pr_id = c['id']
-                user_name = c['user']['name']
-                user_login = c['user']['login']
-                pr_title = c['title']
-                pr_url = c['html_url']
-                pr_state = c['state']
-                pr_date = c['created_at']
-                pr_merged_date = c['merged_at']
-                description = c['body']
-                size = get_pr_size(s, base_url, repo_owner, repo, c['number'])
-                #size = [0,0]
-                reviewers = [item['login'] for item in c['assignees'] if item['accept']]
-                ### combining all data into array
-                project_report.append({
-                    'pr_id': pr_id,
-                    'Name': user_name,
-                    'Login': user_login,
-                    'PR_Name': pr_title,
-                    'PR_URL': pr_url,
-                    'PR_State': pr_state,
-                    'PR_Created_Date': pr_date,
-                    'PR_Merged_Date': pr_merged_date,
-                    'PR_Description': description,
-                    'branch': branch,
-                    'Repo': repo_owner + "/" + repo,
-                    'additions': size[0],
-                    'deletions': size[1],
-                    'reviewer': ', '.join(reviewers)
-                })
-                pbar.update(1)
+            # Прогресс-бар для страниц (в get_all_prs)
+            with tqdm(total=len(prs), desc=f"Processing PRs in {branch}", position=2, leave=False, dynamic_ncols=True) as pbar:
+                for c in prs:
+                    pr_id = c['id']
+                    user_name = c['user']['name']
+                    user_login = c['user']['login']
+                    pr_title = c['title']
+                    pr_url = c['html_url']
+                    pr_state = c['state']
+                    pr_date = c['created_at']
+                    pr_merged_date = c['merged_at']
+                    description = c['body']
+                    size = get_pr_size(s, base_url, repo_owner, repo, c['number'])
+                    #size = [0,0]
+                    reviewers = [item['login'] for item in c['assignees'] if item['accept']]
+                    ### combining all data into array
+                    project_report.append({
+                        'pr_id': pr_id,
+                        'Name': user_name,
+                        'Login': user_login,
+                        'PR_Name': pr_title,
+                        'PR_URL': pr_url,
+                        'PR_State': pr_state,
+                        'PR_Created_Date': pr_date,
+                        'PR_Merged_Date': pr_merged_date,
+                        'PR_Description': description,
+                        'branch': branch,
+                        'Repo': repo_owner + "/" + repo,
+                        'additions': size[0],
+                        'deletions': size[1],
+                        'reviewer': ', '.join(reviewers)
+                    })
+                    pbar.update(1)
     ### TODO comments in other team member's code and KLOCs reviewed
     # get_users_comments
     ### Create a report file with headlines
@@ -233,11 +239,24 @@ def main():
 
 
     if options.dump_all_prs_excel:
-        file_name = f"all_prs_{datetime.today().strftime('%Y-%m-%d')}.xlsx"
-        with create_mysql_connection(mysql_config) as conn:
-            dump_all_prs_to_excel(conn, file_name)
-        print(f"✅ All PRs exported to {file_name}")
+        file_name = f"all_prs_{datetime.today().strftime('%Y-%m-%d')}"
 
+        if options.date_since:
+            file_name += f"_since-{options.date_since}"
+        if options.date_until:
+            file_name += f"_until-{options.date_until}"
+
+        file_name += ".xlsx"
+        with create_mysql_connection(mysql_config) as conn:
+            dump_all_prs_to_excel(conn, file_name, options.date_since, options.date_until)
+        print(f"✅ All PRs exported to {file_name}")
+        if options.upload_to_nexus:
+            repository_path = config.get("nexus", "repository-path", fallback="")
+            nexus_url = config.get("nexus", "url")
+            repository = config.get("nexus", "repository")
+            username = config.get("nexus", "username", fallback="")
+            password = config.get("nexus", "password", fallback="")
+            upload_to_nexus(file_name, nexus_url, repository, username, password, repository_path)
 
     print("All done!")
     return 0

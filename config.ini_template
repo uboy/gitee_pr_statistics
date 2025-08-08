@@ -49,3 +49,9 @@ token = <token>
 # format for repository:
 repository = OH_003/arkui_ace_engine
 branch = master
+
+[nexus]
+url = http://nexus.local:8081
+repository = my-repo
+username = admin
+password = admin123
