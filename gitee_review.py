@@ -167,7 +167,7 @@ def main():
                     pr_url = c['html_url']
                     pr_state = c['state']
                     pr_date = c['created_at']
-                    pr_merged_date = c['merged_at']
+                    pr_merged_date = c['merged_at'] if not '' else None
                     description = c['body']
                     size = get_pr_size(s, base_url, repo_owner, repo, c['number'])
                     #size = [0,0]
@@ -252,7 +252,6 @@ def main():
         file_name += ".xlsx"
         with create_mysql_connection(mysql_config) as conn:
             dump_all_prs_to_excel(conn, file_name, date_since, date_until)
-        print(f"✅ All PRs exported to {file_name}")
         if options.upload_to_nexus:
             repository_path = config.get("nexus", "repository-path", fallback="")
             nexus_url = config.get("nexus", "url")
