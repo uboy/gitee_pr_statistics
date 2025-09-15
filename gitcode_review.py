@@ -167,7 +167,8 @@ def main():
                     pr_date = c['created_at']
                     pr_merged_date = c['merged_at'] if c['merged_at'] != '' else None
                     description = c['body']
-                    size = get_pr_size(s, base_url, repo_owner, repo, c['number'])
+                    #size = get_pr_size(s, base_url, repo_owner, repo, c['number'])
+                    size = [c['added_lines'], c['removed_lines']]
                     #size = [0,0]
                     reviewers = [item['login'] for item in c['assignees'] if item['accept']]
                     ### combining all data into array
