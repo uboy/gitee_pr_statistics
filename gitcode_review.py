@@ -159,8 +159,8 @@ def main():
             with tqdm(total=len(prs), desc=f"Processing PRs in {branch}", position=2, leave=False, dynamic_ncols=True) as pbar:
                 for c in prs:
                     pr_id = c['id']
-                    user_name = c['user']['name']
-                    user_login = c['user']['login']
+                    user_name = c['user']['name'] if 'user' in c else "Anonymous"
+                    user_login = c['user']['login'] if 'user' in c else "Anonymous"
                     pr_title = c['title']
                     pr_url = c['html_url']
                     pr_state = c['state']
